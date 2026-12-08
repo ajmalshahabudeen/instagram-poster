@@ -2,9 +2,17 @@
 
 A local dashboard for scheduling Instagram feed posts, Reels, and carousels from a computer or phone. Each connected account has its own queue and saved audio library.
 
-## Start with Kiri
+## One-click launch
 
-Open Kiri on the Windows host. From this repository, run:
+With Node.js installed and Kiri's first-run setup complete, double-click **run.bat** on **Windows**. On **macOS or Linux**, open **run.sh** with your terminal or run `./run.sh` from the repository.
+
+The launcher connects to Kiri, builds missing application images, starts the services, exports the local HTTPS certificate, and opens the dashboard when its health check passes. It shows the computer and Wi-Fi addresses, along with the password and certificate file paths. On first use, trust the certificate on each device as described below.
+
+After editing the application, run `.\run.bat --build` or `./run.sh --build` to rebuild the images. Use `--no-open` for unattended runs. Both launchers retry temporary startup failures with increasing delays and show service status if startup fails. Set `NO_COLOR=1` for plain terminal output.
+
+### Manual startup
+
+With Kiri running, the equivalent commands are:
 
 ```powershell
 node scripts/setup.mjs
