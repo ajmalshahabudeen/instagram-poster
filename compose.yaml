@@ -1,0 +1,76 @@
+name: instagram-poster
+x-python: &python
+  image: instagram-poster-python
+  environment:
+    REDIS_URL: redis://redis:6379/0
+    STORE_URL: http://web:3000/api/internal
+  volumes:
+    - media:/media
+    - ./.poster/secrets:/run/poster:ro
+  restart: unless-stopped
+  depends_on:
+    web:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+services:
+  gateway:
+    image: caddy:2-alpine
+    ports:
+      - "38467:38467"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./.poster/hosts.caddy:/etc/caddy/hosts.caddy:ro
+      - ./.poster/sni.caddy:/etc/caddy/sni.caddy:ro
+      - certificates:/data
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+  web:
+    image: instagram-poster-web
+    build: .
+    volumes:
+      - database:/data
+      - ./.poster/secrets/internal:/run/poster/internal:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+  api:
+    <<: *python
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: uvicorn poster.api:app --host 0.0.0.0 --port 8000 --no-access-log
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  worker:
+    <<: *python
+    pull_policy: never
+    command: celery -A poster.tasks:app worker -l INFO --concurrency=2
+  beat:
+    <<: *python
+    pull_policy: never
+    command: celery -A poster.tasks:app beat -l INFO --schedule=/tmp/celerybeat
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - broker:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  database:
+  media:
+  broker:
+  certificates:

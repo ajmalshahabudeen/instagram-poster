@@ -39,6 +39,13 @@ pnpm-debug.log*
 next-env.d.ts
 
 /generated/prisma
+.poster/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+__pycache__/
+.venv/
 .agents
 .claude
 .windsurf

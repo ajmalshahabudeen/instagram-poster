@@ -1,0 +1,26 @@
+{
+    auto_https disable_redirects
+    admin off
+    import sni.caddy
+}
+
+(poster) {
+    tls internal
+    header X-Content-Type-Options nosniff
+    header Referrer-Policy same-origin
+    route {
+        @private path /api/internal /api/internal/*
+        respond @private 404
+        handle /api/* {
+            request_body {
+                max_size 513MiB
+            }
+            reverse_proxy api:8000
+        }
+        handle {
+            reverse_proxy web:3000
+        }
+    }
+}
+
+import hosts.caddy

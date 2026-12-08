@@ -1,0 +1,13 @@
+node_modules
+.next
+.git
+.env*
+.poster
+generated
+.agents
+.claude
+.windsurf
+*.tsbuildinfo
+__pycache__
+**/__pycache__
+*.db*
