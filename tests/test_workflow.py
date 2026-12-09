@@ -1,10 +1,12 @@
 """Run inside the isolated integration Compose project using scripts/check.ps1."""
 import io
 import os
+import subprocess
 import time
 import unittest
 import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
@@ -16,6 +18,8 @@ from poster import instagram, tasks
 from poster.api import app
 from poster.common import cipher, store, notify
 from poster.media import publish, publish_files
+from poster.reel_audio import prepare_reel_music
+from poster.upload_client import UploadClient
 from poster.common import MEDIA
 
 
@@ -149,16 +153,28 @@ class PosterWorkflow(unittest.TestCase):
     def test_photo_reel_and_feed_video(self):
         import tempfile
         asset = self.upload("reel.png")
-        post = {"format": "reel", "caption": "", "track": {"payload": '{"id":"12"}'}, "items": [{"asset": {"id": asset, "kind": "image"}}]}
+        post = {"format": "reel", "caption": "", "track": {"payload": '{"id":"12","audio_cluster_id":"34","uri":"https://example.test/song.m4a","highlight_start_times_in_ms":[1000]}'}, "items": [{"asset": {"id": asset, "kind": "image"}}]}
         with tempfile.TemporaryDirectory() as tmp:
             paths = publish_files(post, tmp)
             self.assertGreater(paths[0].stat().st_size, 0)
-            fake = Mock()
-            publish(fake, post, paths)
-            fake.clip_upload_with_music.assert_called_once()
+            song = Path(tmp) / "song.m4a"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=8",
+                            "-c:a", "aac", str(song)], check=True)
+            client = UploadClient()
+            with patch.object(client, "track_download_by_url", return_value=song), patch.object(client, "clip_upload") as upload:
+                music = prepare_reel_music(client, post, paths[0], tmp)
+                publish(client, post, paths, reel_music=music)
+                video = upload.call_args.args[0]
+                data = upload.call_args.kwargs["extra_data"]["music_params"]
+                self.assertEqual((data["audio_asset_id"], data["audio_asset_start_time_in_ms"], data["overlap_duration_in_ms"]),
+                                 ("12", 1000, 6000))
+                audio = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(video),
+                                                 "-map", "0:a:0", "-f", "s16le", "-"])
+                self.assertTrue(any(audio), "The uploaded image Reel must decode to audible PCM samples")
             post.update(format="feed", track=None)
-            publish(fake, post, paths)
-            fake.video_upload.assert_called_once()
+            with patch.object(client, "video_upload") as upload:
+                publish(client, post, paths)
+                upload.assert_called_once()
 
 
 def check_dispatch():

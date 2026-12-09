@@ -136,7 +136,7 @@ def publish_files(post, tmp):
     return paths
 
 
-def publish(client, post, paths):
+def publish(client, post, paths, *, reel_music=None):
     caption = post["caption"]
     track = json.loads(post["track"]["payload"]) if post["track"] else None
     if post["format"] == "carousel":
@@ -144,7 +144,12 @@ def publish(client, post, paths):
     path = paths[0]
     thumb = path.with_suffix(".cover.png")
     if post["format"] == "reel":
-        return client.clip_upload_with_music(path, caption, track, thumbnail=thumb) if track else client.clip_upload(path, caption, thumbnail=thumb)
+        if track:
+            if reel_music is None:
+                raise ValueError("Prepare the Reel soundtrack before uploading.")
+            video, metadata = reel_music
+            return client.clip_upload(video, caption, thumbnail=thumb, extra_data=metadata)
+        return client.clip_upload(path, caption, thumbnail=thumb)
     if path.suffix == ".mp4":
         return client.video_upload(path, caption, thumbnail=thumb)
     return client.photo_upload_with_music(path, caption, track) if track else client.photo_upload(path, caption)

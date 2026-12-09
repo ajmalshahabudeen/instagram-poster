@@ -11,6 +11,7 @@ from unittest.mock import patch
 from PIL import Image, JpegImagePlugin
 
 from poster import media
+from poster.reel_audio import prepare_reel_music, ReelAudioError
 from poster.upload_client import UploadClient
 
 
@@ -89,6 +90,44 @@ class UploadQuality(unittest.TestCase):
         self.assertEqual([s["codec_name"] for s in streams], ["h264", "aac"])
         self.assertEqual((streams[0]["width"], streams[0]["height"], streams[0]["avg_frame_rate"]),
                          (800, 600, "50/1"))
+
+    def test_reel_preserves_voice_and_adds_selected_song(self):
+        import numpy as np
+        source, song = self.root / "video.mp4", self.root / "song.m4a"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=320x320:rate=30",
+                        "-f", "lavfi", "-i", "sine=frequency=440", "-t", "2", "-c:v", "libx264",
+                        "-c:a", "aac", str(source)], check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=880:duration=1",
+                        "-c:a", "aac", str(song)], check=True)
+        post = {"format": "reel", "track": {"payload": json.dumps({"id": "1", "audio_cluster_id": "2",
+                "uri": "https://example.test/song", "highlight_start_times_in_ms": [800]})}, "caption": ""}
+        with patch.object(self.client, "track_download_by_url", return_value=song):
+            result = prepare_reel_music(self.client, post, source, self.root)
+        output, data = result
+        params = data["music_params"]
+        self.assertEqual((params["audio_asset_start_time_in_ms"], params["overlap_duration_in_ms"]), (0, 1000))
+        decoded = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output), "-map", "0:a:0",
+                                           "-ar", "8000", "-ac", "1", "-f", "f32le", "-"])
+        samples = np.frombuffer(decoded, dtype="<f4")
+        for offset, frequencies in [(0.25, (440, 880)), (1.25, (440,))]:
+            segment = samples[int(offset * 8000):int((offset + 0.5) * 8000)]
+            spectrum = abs(np.fft.rfft(segment)) / len(segment)
+            for frequency in frequencies:
+                self.assertGreater(spectrum[frequency // 2], 0.01)
+        post["track"] = None
+        self.assertIsNone(prepare_reel_music(self.client, post, source, self.root))
+        with patch.object(self.client, "clip_upload") as upload:
+            media.publish(self.client, post, [source])
+            self.assertEqual(upload.call_args.args[0], source)
+
+    def test_unavailable_song_stops_before_publication(self):
+        from requests import HTTPError
+        track = {"id": "1", "title": "Song", "uri": "https://example.test/expired"}
+        post = {"format": "reel", "track": {"payload": json.dumps(track)}}
+        with patch.object(self.client, "track_download_by_url", side_effect=HTTPError()), \
+                patch.object(self.client, "search_music", return_value=[SimpleNamespace(id="another")]), \
+                self.assertRaises(ReelAudioError):
+            prepare_reel_music(self.client, post, self.root / "video.mp4", self.root)
 
 
 if __name__ == "__main__":
