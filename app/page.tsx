@@ -1,5 +1,6 @@
 "use client"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useLenis } from "lenis/react"
 import {
   FiCalendar,
   FiEdit3,
@@ -111,6 +112,7 @@ function Navigation({
   )
 }
 export default function Dashboard() {
+  const scroller = useLenis()
   const [auth, setAuth] = useState<"loading" | "in" | "out">("loading")
   const [data, setData] = useState<Snapshot>({
     accounts: [],
@@ -128,8 +130,9 @@ export default function Dashboard() {
   const refresh = useCallback(() => setRevision((n) => n + 1), [])
   const go = useCallback((p: Page) => {
     setPage(p)
-    window.scrollTo(0, 0)
-  }, [])
+    if (scroller) scroller.scrollTo(0)
+    else window.scrollTo(0, 0)
+  }, [scroller])
   const connected = useCallback(
     (id: string) => {
       setAccount(id)

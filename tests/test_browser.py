@@ -34,19 +34,13 @@ class DashboardBrowser(unittest.TestCase):
                     page.route("**/api/state?*", lambda route: route.fulfill(json=state))
                     page.route("**/api/media/*/thumb", lambda route: route.fulfill(
                         content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg"/>'))
-                    page.add_init_script("""window.queueFollows = [];
-                        const scroll = Element.prototype.scrollIntoView;
-                        Element.prototype.scrollIntoView = function(options) {
-                            if (this.dataset.queuePost) window.queueFollows.push(this.dataset.queuePost);
-                            return scroll.call(this, options);
-                        };""")
                     page.goto(URL)
                     row = lambda i: page.locator(f'[data-queue-post="{i}"]:visible')
                     expect(row(40)).to_be_visible()
                     expect(row(41)).to_have_count(0)
                     expect(row(35)).to_be_visible()
                     page.get_by_role("button", name="Published history").click()
-                    calendar = page.get_by_label("Published history by date", exact=True)
+                    calendar = page.locator('[data-slot="calendar"]')
                     calendar.get_by_role("button", name="Previous", exact=False).click()
                     expect(calendar.get_by_text("11", exact=True).locator("xpath=ancestor-or-self::*[@aria-disabled='true'][1]")).to_have_count(1)
                     calendar.get_by_text("10", exact=True).click()
@@ -57,34 +51,48 @@ class DashboardBrowser(unittest.TestCase):
                     expect(row(40)).to_be_visible()
                     def refresh():
                         sockets[-1].send('{"event":"refresh"}')
+                    def wait_for_scroll_idle():
+                        page.wait_for_function(
+                            "!document.documentElement.classList.contains('lenis-scrolling')"
+                        )
+                    page.wait_for_function("document.documentElement.classList.contains('lenis')")
+                    # A post already in the upper half should leave the viewport alone.
+                    start = page.evaluate("scrollY")
+                    posts[0]["status"] = "preparing"
+                    refresh()
+                    expect(row(0).get_by_text("Preparing media", exact=True)).to_be_visible()
+                    self.assertEqual(page.evaluate("scrollY"), start)
+                    posts[0].update(status="published", publishedAt=now.isoformat())
                     posts[16]["status"] = "preparing"
                     refresh()
-                    page.wait_for_function("window.queueFollows.join() === '16'")
-                    page.wait_for_function("""() => {
-                        const row = [...document.querySelectorAll('[data-queue-post="16"]')].find(e => e.offsetHeight);
-                        const box = row.getBoundingClientRect();
-                        return Math.abs(box.y + box.height/2 - (innerHeight + 64)/2) < 5;
-                    }""")
-                    page.mouse.wheel(0, -450)
-                    page.wait_for_function("document.querySelector('header.sticky').getBoundingClientRect().top === 0")
+                    page.wait_for_function("scrollY > 80")
+                    # Interrupt the in-flight follow, then refresh the same job.
+                    page.mouse.move(width // 2, 300)
+                    page.mouse.wheel(0, -420)
+                    wait_for_scroll_idle()
+                    stopped_at = page.evaluate("scrollY")
+                    self.assertGreater(row(16).bounding_box()["y"], 400)
                     posts[16]["status"] = "publishing"
                     refresh()
                     expect(row(16).get_by_text("Publishing", exact=True)).to_be_visible()
-                    self.assertEqual(page.evaluate("window.queueFollows"), ["16"])
+                    self.assertLessEqual(abs(page.evaluate("scrollY") - stopped_at), 2)
                     posts[16].update(status="published", publishedAt=now.isoformat())
                     posts[22]["status"] = "publishing"
                     refresh()
-                    page.wait_for_function("window.queueFollows.join() === '16,22'")
-                    for previous, current in [(22, 0), (0, 35)]:
-                        posts[previous].update(status="published", publishedAt=now.isoformat())
-                        posts[current]["status"] = "preparing"
-                        refresh()
-                        page.wait_for_function("""id => {
-                            const row = [...document.querySelectorAll('[data-queue-post="' + id + '"]')].find(e => e.offsetHeight);
-                            const box = row.getBoundingClientRect();
-                            return window.queueFollows.at(-1) === id &&
-                                Math.abs(box.y + box.height/2 - (innerHeight + 64)/2) < 5;
-                        }""", arg=str(current))
+                    page.wait_for_function("y => scrollY > y + 60", arg=stopped_at)
+                    wait_for_scroll_idle()
+                    self.assertLessEqual(row(22).bounding_box()["y"], 405)
+                    self.assertGreater(row(22).bounding_box()["y"], 64)
+                    self.assertAlmostEqual(page.locator("header.sticky").bounding_box()["y"], 0, delta=1)
+                    # A new target above the viewport must not pull the user back up.
+                    posts[22]["status"] = "published"
+                    posts[1]["status"] = "preparing"
+                    before = page.evaluate("scrollY")
+                    refresh()
+                    expect(row(1).get_by_text("Preparing media", exact=True)).to_be_visible()
+                    self.assertFalse(page.evaluate("document.documentElement.classList.contains('lenis-scrolling')"))
+                    # Removing one completed row can trigger native scroll anchoring.
+                    self.assertLessEqual(abs(page.evaluate("scrollY") - before), row(1).bounding_box()["height"] + 12)
                     self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
                     page.close()
             browser.close()

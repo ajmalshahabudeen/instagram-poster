@@ -29,8 +29,7 @@ export default function RootLayout({
     >
       <body data-overlayscrollbars-initialize="" className="font-sans antialiased">
         <ThemeProvider>
-          <GlobalScrollbars />
-          {children}
+          <GlobalScrollbars>{children}</GlobalScrollbars>
         </ThemeProvider>
       </body>
     </html>

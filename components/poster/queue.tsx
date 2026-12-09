@@ -1,6 +1,8 @@
 "use client"
 import { useEffect, useRef, useState } from "react"
 import { parseDate, today } from "@internationalized/date"
+import { useLenis } from "lenis/react"
+import { easeInOut } from "motion/react"
 import { FiCalendar } from "react-icons/fi"
 import { Badge } from "@/components/ui/badge"
 import { Button, LinkButton } from "@/components/ui/button"
@@ -69,6 +71,7 @@ export function Queue({
   const [historyDate, setHistoryDate] = useState<string | null>(null)
   const [calendarOpen, setCalendarOpen] = useState(false)
   const queue = useRef<HTMLDivElement>(null)
+  const scroller = useLenis()
   const [selected, setSelected] = useState<string[]>([])
   const [editor, setEditor] = useState(false)
   const [due, setDue] = useState("")
@@ -134,49 +137,27 @@ export function Queue({
   const ongoingId = visible.find(inProgress)?.id
   // Refreshes and the preparing-to-publishing transition keep the same target.
   useEffect(() => {
-    if (!ongoingId) return
-    const root = queue.current
-    let section: HTMLElement | null = null
-    let scrolling = false
+    if (!ongoingId || !scroller) return
     const frame = requestAnimationFrame(() => {
-      if (!root) return
-      const rows = root.querySelectorAll<HTMLElement>(
+      const rows = queue.current?.querySelectorAll<HTMLElement>(
         `[data-queue-post="${CSS.escape(ongoingId)}"]`
       )
       const row = Array.from(rows ?? []).find(
         (el) => el.getClientRects().length
       )
       if (!row) return
-      // Give the first and last items enough scroll range to reach the center.
-      section = row.closest("section")
-      const box = row.getBoundingClientRect()
-      const midpoint = box.top + box.height / 2
-      const center =
-        (window.innerHeight +
-          parseFloat(getComputedStyle(row).scrollMarginTop)) /
-        2
-      if (section)
-        section.style.paddingTop =
-          Math.max(0, center - midpoint - window.scrollY) + "px"
-      root.style.paddingBottom =
-        Math.max(
-          0,
-          window.innerHeight -
-            center -
-            (root.getBoundingClientRect().bottom - midpoint)
-        ) + "px"
-      scrolling = !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      row.scrollIntoView({
-        block: "center",
-        inline: "nearest",
-        behavior: scrolling ? "smooth" : "instant",
+      const distance = row.getBoundingClientRect().top - window.innerHeight / 2
+      if (distance <= 0) return
+      scroller.scrollTo(window.scrollY + distance, {
+        duration: 1.25,
+        easing: easeInOut,
+        userData: { queuePost: ongoingId },
       })
     })
     function interrupt() {
       cancelAnimationFrame(frame)
-      if (scrolling)
-        window.scrollTo({ top: window.scrollY, behavior: "instant" })
-      scrolling = false
+      if (scroller && scroller.userData.queuePost === ongoingId)
+        scroller.reset()
     }
     function onKey(event: KeyboardEvent) {
       if (
@@ -192,25 +173,26 @@ export function Queue({
       )
         interrupt()
     }
-    function onEnd() {
-      scrolling = false
-    }
-    window.addEventListener("wheel", interrupt, { passive: true })
-    window.addEventListener("touchstart", interrupt, { passive: true })
-    window.addEventListener("pointerdown", interrupt, { passive: true })
-    window.addEventListener("keydown", onKey)
-    document.addEventListener("scrollend", onEnd)
+    // Give the gesture back to Lenis (or native touch/keyboard scrolling)
+    // before it processes the input, without suppressing the next post.
+    window.addEventListener("wheel", interrupt, {
+      capture: true,
+      passive: true,
+    })
+    window.addEventListener("pointerdown", interrupt, true)
+    window.addEventListener("touchstart", interrupt, {
+      capture: true,
+      passive: true,
+    })
+    window.addEventListener("keydown", onKey, true)
     return () => {
       interrupt()
-      section?.style.removeProperty("padding-top")
-      root?.style.removeProperty("padding-bottom")
-      window.removeEventListener("wheel", interrupt)
-      window.removeEventListener("touchstart", interrupt)
-      window.removeEventListener("pointerdown", interrupt)
-      window.removeEventListener("keydown", onKey)
-      document.removeEventListener("scrollend", onEnd)
+      window.removeEventListener("wheel", interrupt, true)
+      window.removeEventListener("pointerdown", interrupt, true)
+      window.removeEventListener("touchstart", interrupt, true)
+      window.removeEventListener("keydown", onKey, true)
     }
-  }, [ongoingId])
+  }, [ongoingId, scroller])
   const picked = visible.filter(
     (p) => selected.includes(p.id) && editable.includes(p.status)
   )
