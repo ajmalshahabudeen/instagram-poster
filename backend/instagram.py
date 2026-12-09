@@ -6,10 +6,10 @@ import time
 from uuid import uuid4
 
 from fastapi import HTTPException
-from instagrapi import Client
 from instagrapi.exceptions import ChallengeRequired, LoginRequired, TwoFactorRequired
 
 from .common import cipher, notify, store
+from .upload_client import UploadClient as Client
 
 AUTH_ERRORS = (LoginRequired, ChallengeRequired, TwoFactorRequired)
 # The library's HTTP diagnostics may include challenge or session information.

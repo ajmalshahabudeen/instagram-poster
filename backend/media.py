@@ -2,6 +2,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,11 +12,47 @@ from PIL import Image, ImageOps
 from .common import MEDIA, store
 
 MAX_BYTES = 512 * 1024 * 1024
+VIDEO_QUALITY = ("-preset", "medium", "-crf", "15", "-maxrate", "25M", "-bufsize", "25M")
 
 
 def ffmpeg(*args):
     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe", *map(str, args)],
                    check=True, timeout=900, stderr=subprocess.PIPE)
+
+
+def prepare_video(source, target):
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-f", "mov",
+        "-show_streams", "-of", "json", str(source),
+    ], check=True, timeout=30, capture_output=True)
+    streams = json.loads(probe.stdout)["streams"]
+    video = next(s for s in streams if s["codec_type"] == "video" and not s["disposition"]["attached_pic"])
+    audio = next((s for s in streams if s["codec_type"] == "audio"), None)
+    rate = video["avg_frame_rate"]
+    fps = Fraction(rate) if rate not in {"N/A", "0/0"} else 0
+    rotated = any(s.get("rotation", 0) for s in video.get("side_data_list", []))
+    compatible = (
+        video["codec_name"] in {"h264", "hevc"} and video.get("pix_fmt") in {"yuv420p", "yuv420p10le"}
+        and video["width"] <= 1920 and video["height"] <= 3414 and not rotated
+        and video.get("sample_aspect_ratio", "1:1") in {"1:1", "N/A"}
+        and 23 <= fps <= 60 and 0 < int(video.get("bit_rate", 0)) <= 25_000_000
+    )
+    video_args = ["-c:v", "copy"]
+    if not compatible:
+        filters = [
+            "scale=w='max(2,trunc(min(1920,min(ih,3414)*dar)/2)*2)':h='max(2,trunc(ow/dar/2)*2)':flags=lanczos",
+            "setsar=1",
+        ]
+        if not 23 <= fps <= 60:
+            filters.append("fps=60" if fps > 60 else "fps=30")
+        high_depth = video.get("pix_fmt", "").endswith(("10le", "12le")) or video.get("color_transfer") in {"smpte2084", "arib-std-b67"}
+        codec, pixels = ("libx265", "yuv420p10le") if high_depth else ("libx264", "yuv420p")
+        video_args = ["-vf", ",".join(filters), "-c:v", codec, "-pix_fmt", pixels, *VIDEO_QUALITY]
+    audio_args = ["-c:a", "copy"]
+    if audio and (audio["codec_name"] != "aac" or int(audio["sample_rate"]) > 48000 or audio["channels"] > 2):
+        audio_args = ["-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-ac", str(min(2, audio["channels"]))]
+    ffmpeg("-f", "mov", "-i", source, "-map", f"0:{video['index']}", "-map", "0:a:0?",
+           *video_args, *audio_args, "-map_metadata", "-1", "-map_chapters", "-1", "-movflags", "+faststart", target)
 
 
 def import_file(upload, account_id):
@@ -41,18 +78,24 @@ def import_file(upload, account_id):
                     target.write(chunk)
             if suffix in {".mp4", ".mov", ".m4v"}:
                 kind = "video"
-                ffmpeg("-f", "mov", "-i", source, "-map", "0:v:0", "-map", "0:a:0?", "-vf",
-                       "scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-                       "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", folder / "media.mp4")
+                prepare_video(source, folder / "media.mp4")
                 ffmpeg("-i", folder / "media.mp4", "-frames:v", "1", "-vf", "scale=480:-2", folder / "thumb.jpg")
             else:
                 kind = "image"
                 with Image.open(source, formats=["JPEG", "PNG", "WEBP"]) as original:
                     if original.width * original.height > 64_000_000:
                         raise ValueError("Image too large")
-                    image = ImageOps.exif_transpose(original).convert("RGB")
-                    image.thumbnail((2160, 2160))
-                    image.save(folder / "media.jpg", quality=92)
+                    image = ImageOps.exif_transpose(original)
+                    if image.has_transparency_data:
+                        rgba = image.convert("RGBA")
+                        image = Image.new("RGB", rgba.size, "white")
+                        image.paste(rgba, mask=rgba.getchannel("A"))
+                    else:
+                        image = image.convert("RGB")
+                    if original.format == "JPEG" and original.mode == "RGB" and original.getexif().get(274, 1) == 1:
+                        shutil.copyfile(source, folder / "media.jpg")
+                    else:
+                        image.save(folder / "media.png")
                     image.thumbnail((480, 480))
                     image.save(folder / "thumb.jpg", quality=85)
     except Exception as exc:
@@ -65,18 +108,30 @@ def import_file(upload, account_id):
 
 def publish_files(post, tmp):
     paths = []
-    for item in post["items"]:
+    for index, item in enumerate(post["items"]):
         asset = item["asset"]
         folder = MEDIA / asset["id"]
-        path = folder / ("media.jpg" if asset["kind"] == "image" else "media.mp4")
+        if asset["kind"] == "image":
+            path = folder / "media.png"
+            if not path.is_file():
+                path = folder / "media.jpg"
+        else:
+            path = folder / "media.mp4"
         if not path.is_file():
             raise FileNotFoundError(path.name)
+        output = Path(tmp) / f"{index}.mp4"
         if post["format"] == "reel" and asset["kind"] == "image":
-            output = Path(tmp) / "reel.mp4"
             ffmpeg("-loop", "1", "-i", path, "-t", "6", "-r", "30", "-vf",
-                   "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2",
-                   "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", output)
+                   "scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1",
+                   "-c:v", "libx264", *VIDEO_QUALITY, "-tune", "stillimage", "-pix_fmt", "yuv420p", output)
             path = output
+        elif asset["kind"] == "video":
+            output.symlink_to(path.resolve())
+            path = output
+        if path.suffix == ".mp4":
+            ffmpeg("-i", path, "-map", "0:v:0", "-frames:v", "1", "-vf",
+                   "scale='min(1080,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:flags=lanczos",
+                   path.with_suffix(".cover.png"))
         paths.append(path)
     return paths
 
@@ -87,7 +142,7 @@ def publish(client, post, paths):
     if post["format"] == "carousel":
         return client.album_upload_with_music(paths, caption, track) if track else client.album_upload(paths, caption)
     path = paths[0]
-    thumb = MEDIA / post["items"][0]["asset"]["id"] / "thumb.jpg"
+    thumb = path.with_suffix(".cover.png")
     if post["format"] == "reel":
         return client.clip_upload_with_music(path, caption, track, thumbnail=thumb) if track else client.clip_upload(path, caption, thumbnail=thumb)
     if path.suffix == ".mp4":

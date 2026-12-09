@@ -6,6 +6,8 @@ function Compose {
 }
 try {
   Compose up --no-build -d --wait web redis api
+  Compose cp tests/test_upload_quality.py api:/tmp/test_upload_quality.py
+  Compose exec -T -e PYTHONPATH=/srv api python /tmp/test_upload_quality.py
   Compose cp tests/test_workflow.py api:/tmp/test_workflow.py
   $env:POSTER_TEST_PASSWORD = (Get-Content -Raw -LiteralPath .poster/dashboard-password.txt).Trim()
   Compose exec -T -e POSTER_ISOLATED_TEST=1 -e POSTER_TEST_PASSWORD -e PYTHONPATH=/srv api python /tmp/test_workflow.py
