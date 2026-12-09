@@ -275,19 +275,19 @@ export default function Dashboard() {
         }
       />
       <SidebarInset className="min-w-0">
-        <header className="flex min-h-16 items-center gap-3 border-b px-4 md:px-8">
+        <header className="sticky top-0 z-30 flex min-h-16 items-center gap-2 border-b bg-background px-3 md:gap-3 md:px-8">
           <SidebarTrigger aria-label="Open navigation" />
-          <span className="text-sm font-medium md:hidden">
-            Instagram Poster
-          </span>
-          <div className="ml-auto flex items-center gap-3">
+          <h1 className="text-base font-semibold tracking-tight sm:text-xl md:text-2xl">
+            {titles[page]}
+          </h1>
+          <div className="ml-auto flex min-w-0 items-center gap-3">
             <Badge variant="outline" className="hidden sm:inline-flex">
               {online ? "Live updates" : "Reconnecting"}
             </Badge>
             {!!data.accounts.length && (
               <NativeSelect
                 aria-label="Active Instagram account"
-                className="max-w-40"
+                className="max-w-28 sm:max-w-40"
                 value={accountId}
                 onChange={(e) => {
                   setData((old) => ({ ...old, posts: [], tracks: [] }))
@@ -304,16 +304,6 @@ export default function Dashboard() {
           </div>
         </header>
         <main className="mx-auto grid w-full max-w-5xl gap-5 p-4 pb-16 md:gap-7 md:p-8">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
-              {titles[page]}
-            </h1>
-            {account && page !== "Accounts" && (
-              <p className="mt-1 text-sm text-muted-foreground">
-                @{account.username}
-              </p>
-            )}
-          </div>
           <Notice message={fault || action.error} />
           {account?.status === "reconnect" && page !== "Accounts" && (
             <div className="flex flex-wrap items-center gap-3 text-sm">

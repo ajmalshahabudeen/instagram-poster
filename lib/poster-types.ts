@@ -19,6 +19,7 @@ export type Post = Omit<Draft, "assets"> & {
   status: string
   reason: string
   permalink: string | null
+  publishedAt: string | null
   items: { asset: Asset }[]
   track: Track | null
 }

@@ -1,5 +1,6 @@
 """Browser smoke test on the running dashboard. Publishing requests use local fixtures."""
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
@@ -7,6 +8,87 @@ URL = "https://localhost:38467"
 
 
 class DashboardBrowser(unittest.TestCase):
+    def test_queue_history_and_follow(self):
+        ist = timezone(timedelta(hours=5, minutes=30))
+        now = datetime.now(ist)
+        older = (now.replace(day=1) - timedelta(days=1)).replace(day=10)
+        def post(index, status="scheduled", due=now, published=None):
+            return dict(id=str(index), status=status, caption=f"Post {index}", due=due.isoformat(),
+                        publishedAt=published.isoformat() if published else None, format="reel",
+                        reason="", track=None, permalink=None,
+                        items=[{"asset": {"id": str(index), "kind": "image", "name": f"{index}.png"}}])
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="chrome", headless=True)
+            for width in (390, 1280):
+                with self.subTest(width=width):
+                    posts = [post(i, due=now + timedelta(days=1)) for i in range(36)]
+                    posts.extend([post(40, "published", older, now),
+                                  post(41, "published", older, older),
+                                  post(42, "published", older, older + timedelta(days=2))])
+                    state = {"accounts": [{"id": "123", "username": "fixture", "status": "connected"}],
+                             "tracks": [], "posts": posts}
+                    page = browser.new_page(viewport={"width": width, "height": 800}, ignore_https_errors=True)
+                    sockets = []
+                    page.route_web_socket("**/api/events", lambda ws: sockets.append(ws))
+                    page.route("**/api/state?*", lambda route: route.fulfill(json=state))
+                    page.route("**/api/media/*/thumb", lambda route: route.fulfill(
+                        content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg"/>'))
+                    page.add_init_script("""window.queueFollows = [];
+                        const scroll = Element.prototype.scrollIntoView;
+                        Element.prototype.scrollIntoView = function(options) {
+                            if (this.dataset.queuePost) window.queueFollows.push(this.dataset.queuePost);
+                            return scroll.call(this, options);
+                        };""")
+                    page.goto(URL)
+                    row = lambda i: page.locator(f'[data-queue-post="{i}"]:visible')
+                    expect(row(40)).to_be_visible()
+                    expect(row(41)).to_have_count(0)
+                    expect(row(35)).to_be_visible()
+                    page.get_by_role("button", name="Published history").click()
+                    calendar = page.get_by_label("Published history by date", exact=True)
+                    calendar.get_by_role("button", name="Previous", exact=False).click()
+                    expect(calendar.get_by_text("11", exact=True).locator("xpath=ancestor-or-self::*[@aria-disabled='true'][1]")).to_have_count(1)
+                    calendar.get_by_text("10", exact=True).click()
+                    expect(row(41)).to_be_visible()
+                    expect(row(40)).to_have_count(0)
+                    expect(row(35)).to_be_visible()
+                    page.get_by_role("button", name="Back to today").click()
+                    expect(row(40)).to_be_visible()
+                    def refresh():
+                        sockets[-1].send('{"event":"refresh"}')
+                    posts[16]["status"] = "preparing"
+                    refresh()
+                    page.wait_for_function("window.queueFollows.join() === '16'")
+                    page.wait_for_function("""() => {
+                        const row = [...document.querySelectorAll('[data-queue-post="16"]')].find(e => e.offsetHeight);
+                        const box = row.getBoundingClientRect();
+                        return Math.abs(box.y + box.height/2 - (innerHeight + 64)/2) < 5;
+                    }""")
+                    page.mouse.wheel(0, -450)
+                    page.wait_for_function("document.querySelector('header.sticky').getBoundingClientRect().top === 0")
+                    posts[16]["status"] = "publishing"
+                    refresh()
+                    expect(row(16).get_by_text("Publishing", exact=True)).to_be_visible()
+                    self.assertEqual(page.evaluate("window.queueFollows"), ["16"])
+                    posts[16].update(status="published", publishedAt=now.isoformat())
+                    posts[22]["status"] = "publishing"
+                    refresh()
+                    page.wait_for_function("window.queueFollows.join() === '16,22'")
+                    for previous, current in [(22, 0), (0, 35)]:
+                        posts[previous].update(status="published", publishedAt=now.isoformat())
+                        posts[current]["status"] = "preparing"
+                        refresh()
+                        page.wait_for_function("""id => {
+                            const row = [...document.querySelectorAll('[data-queue-post="' + id + '"]')].find(e => e.offsetHeight);
+                            const box = row.getBoundingClientRect();
+                            return window.queueFollows.at(-1) === id &&
+                                Math.abs(box.y + box.height/2 - (innerHeight + 64)/2) < 5;
+                        }""", arg=str(current))
+                    self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                    page.close()
+            browser.close()
+
     def exercise(self, width):
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="chrome", headless=True)

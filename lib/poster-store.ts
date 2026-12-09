@@ -23,10 +23,25 @@ export async function snapshot(accountId: string) {
   })
   const posts = await prisma.post.findMany({
     where: { accountId },
-    include: postDetails,
+    include: {
+      ...postDetails,
+      attempts: {
+        where: { stage: "published" },
+        select: { updated: true },
+        orderBy: { updated: "desc" },
+        take: 1,
+      },
+    },
     orderBy: [{ due: "asc" }, { id: "asc" }],
   })
-  return { accounts, tracks, posts }
+  return {
+    accounts,
+    tracks,
+    posts: posts.map(({ attempts, ...post }) => ({
+      ...post,
+      publishedAt: attempts[0]?.updated ?? null,
+    })),
+  }
 }
 export async function schedule(
   accountId: string,
