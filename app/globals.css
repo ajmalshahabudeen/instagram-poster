@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "overlayscrollbars/overlayscrollbars.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -37,6 +38,9 @@
     --sidebar-ring: oklch(0.705 0.015 286.067);
     --background: oklch(1 0 0);
     --foreground: oklch(0.141 0.005 285.823);
+    --scrollbar-thumb: #000000;
+    --scrollbar-thumb-shadow: 0 2px 8px rgb(0 0 0 / 0.22), 0 0 0 1px rgb(255 255 255 / 0.35);
+    --scrollbar-thumb-shadow-active: 0 4px 12px rgb(0 0 0 / 0.3), 0 0 0 1px rgb(255 255 255 / 0.45);
 }
 
 .dark {
@@ -71,6 +75,9 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
     --sidebar-ring: oklch(0.552 0.016 285.938);
+    --scrollbar-thumb: #ffffff;
+    --scrollbar-thumb-shadow: 0 2px 8px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(0 0 0 / 0.25);
+    --scrollbar-thumb-shadow-active: 0 4px 12px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(0 0 0 / 0.35);
 }
 
 @theme inline {
@@ -128,5 +135,247 @@
     }
   html {
     @apply font-sans;
-    }
+  }
+}
+
+/* Global detached thin pill-button scrollbars (OverlayScrollbars + native fallback) */
+html[data-overlayscrollbars-viewport~="overflowYHidden"] {
+  --os-viewport-overflow-y: auto;
+}
+
+.os-scrollbar.os-theme-detached {
+  --os-size: 8px;
+  --os-padding-perpendicular: 0px;
+  --os-padding-axis: 0px;
+  --os-track-border-radius: 9999px;
+  --os-track-bg: transparent;
+  --os-track-bg-hover: transparent;
+  --os-track-bg-active: transparent;
+  --os-track-border: none;
+  --os-track-border-hover: none;
+  --os-track-border-active: none;
+  --os-handle-border-radius: 9999px;
+  --os-handle-bg: var(--scrollbar-thumb);
+  --os-handle-bg-hover: var(--scrollbar-thumb);
+  --os-handle-bg-active: var(--scrollbar-thumb);
+  --os-handle-border: none;
+  --os-handle-border-hover: none;
+  --os-handle-border-active: none;
+  --os-handle-min-size: 36px;
+  --os-handle-max-size: 96px;
+  --os-handle-perpendicular-size: 5px;
+  --os-handle-perpendicular-size-hover: 7px;
+  --os-handle-perpendicular-size-active: 8px;
+  --os-handle-interactive-area-offset: 6px;
+  --os-detached-edge-offset: 6px;
+  --os-detached-axis-offset: 8px;
+}
+
+body > .os-scrollbar.os-theme-detached {
+  --os-detached-edge-offset: 8px;
+  --os-detached-axis-offset: 12px;
+}
+
+.os-scrollbar.os-theme-detached.os-scrollbar-vertical {
+  top: var(--os-detached-axis-offset);
+  right: var(--os-detached-edge-offset);
+  bottom: calc(
+    var(--os-size) + var(--os-detached-edge-offset) + var(--os-detached-axis-offset)
+  );
+}
+
+.os-scrollbar.os-theme-detached.os-scrollbar-vertical.os-scrollbar-cornerless,
+.os-scrollbar.os-theme-detached.os-scrollbar-vertical.os-scrollbar-cornerless.os-scrollbar-rtl {
+  top: var(--os-detached-axis-offset);
+  bottom: var(--os-detached-axis-offset);
+}
+
+.os-scrollbar.os-theme-detached.os-scrollbar-vertical.os-scrollbar-rtl,
+.os-scrollbar.os-theme-detached.os-scrollbar-vertical.os-scrollbar-cornerless.os-scrollbar-rtl {
+  right: auto;
+  left: var(--os-detached-edge-offset);
+}
+
+.os-scrollbar.os-theme-detached.os-scrollbar-horizontal {
+  bottom: var(--os-detached-edge-offset);
+  left: var(--os-detached-axis-offset);
+  right: calc(
+    var(--os-size) + var(--os-detached-edge-offset) + var(--os-detached-axis-offset)
+  );
+}
+
+.os-scrollbar.os-theme-detached.os-scrollbar-horizontal.os-scrollbar-cornerless,
+.os-scrollbar.os-theme-detached.os-scrollbar-horizontal.os-scrollbar-cornerless.os-scrollbar-rtl {
+  left: var(--os-detached-axis-offset);
+  right: var(--os-detached-axis-offset);
+}
+
+.os-scrollbar.os-theme-detached.os-scrollbar-horizontal.os-scrollbar-rtl {
+  left: calc(
+    var(--os-size) + var(--os-detached-edge-offset) + var(--os-detached-axis-offset)
+  );
+  right: var(--os-detached-axis-offset);
+}
+
+.os-scrollbar.os-theme-detached .os-scrollbar-track {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.os-scrollbar.os-theme-detached .os-scrollbar-handle {
+  cursor: grab;
+  box-shadow: var(--scrollbar-thumb-shadow);
+  transition:
+    opacity 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease,
+    width 0.15s ease,
+    height 0.15s ease;
+}
+
+.os-scrollbar.os-theme-detached.os-scrollbar-vertical .os-scrollbar-handle::before {
+  right: -6px;
+}
+
+.os-scrollbar.os-theme-detached.os-scrollbar-vertical.os-scrollbar-rtl .os-scrollbar-handle::before {
+  left: -6px;
+  right: calc((var(--os-padding-perpendicular) + var(--os-handle-interactive-area-offset)) * -1);
+}
+
+.os-scrollbar.os-theme-detached .os-scrollbar-handle:hover,
+.os-scrollbar.os-theme-detached .os-scrollbar-handle:active {
+  box-shadow: var(--scrollbar-thumb-shadow-active);
+}
+
+.os-scrollbar.os-theme-detached .os-scrollbar-handle:active {
+  cursor: grabbing;
+}
+
+:where(
+    *:not(
+      [data-overlayscrollbars-initialize],
+      [data-overlayscrollbars-viewport],
+      [data-overlayscrollbars],
+      .os-environment,
+      .os-environment-scrollbar-hidden,
+      .no-scrollbar,
+      .scrollbar-none
+    )
+  )::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+  background: transparent;
+}
+
+:where(
+    *:not(
+      [data-overlayscrollbars-initialize],
+      [data-overlayscrollbars-viewport],
+      [data-overlayscrollbars],
+      .os-environment,
+      .os-environment-scrollbar-hidden,
+      .no-scrollbar,
+      .scrollbar-none
+    )
+  )::-webkit-scrollbar-track,
+:where(
+    *:not(
+      [data-overlayscrollbars-initialize],
+      [data-overlayscrollbars-viewport],
+      [data-overlayscrollbars],
+      .os-environment,
+      .os-environment-scrollbar-hidden,
+      .no-scrollbar,
+      .scrollbar-none
+    )
+  )::-webkit-scrollbar-track-piece,
+:where(
+    *:not(
+      [data-overlayscrollbars-initialize],
+      [data-overlayscrollbars-viewport],
+      [data-overlayscrollbars],
+      .os-environment,
+      .os-environment-scrollbar-hidden,
+      .no-scrollbar,
+      .scrollbar-none
+    )
+  )::-webkit-scrollbar-corner {
+  background: transparent;
+  border: none;
+}
+
+:where(
+    *:not(
+      [data-overlayscrollbars-initialize],
+      [data-overlayscrollbars-viewport],
+      [data-overlayscrollbars],
+      .os-environment,
+      .os-environment-scrollbar-hidden,
+      .no-scrollbar,
+      .scrollbar-none
+    )
+  )::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+:where(
+    *:not(
+      [data-overlayscrollbars-initialize],
+      [data-overlayscrollbars-viewport],
+      [data-overlayscrollbars],
+      .os-environment,
+      .os-environment-scrollbar-hidden,
+      .no-scrollbar,
+      .scrollbar-none
+    )
+  )::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+:where(
+    *:not(
+      [data-overlayscrollbars-initialize],
+      [data-overlayscrollbars-viewport],
+      [data-overlayscrollbars],
+      .os-environment,
+      .os-environment-scrollbar-hidden,
+      .no-scrollbar,
+      .scrollbar-none
+    )
+  )::-webkit-scrollbar-thumb:hover,
+:where(
+    *:not(
+      [data-overlayscrollbars-initialize],
+      [data-overlayscrollbars-viewport],
+      [data-overlayscrollbars],
+      .os-environment,
+      .os-environment-scrollbar-hidden,
+      .no-scrollbar,
+      .scrollbar-none
+    )
+  )::-webkit-scrollbar-thumb:active {
+  border-width: 1.5px;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  :where(
+    *:not(
+      [data-overlayscrollbars-initialize],
+      [data-overlayscrollbars-viewport],
+      [data-overlayscrollbars],
+      .os-environment,
+      .os-environment-scrollbar-hidden,
+      .no-scrollbar,
+      .scrollbar-none
+    )
+  ) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }

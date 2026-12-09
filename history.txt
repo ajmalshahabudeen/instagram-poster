@@ -1,0 +1,14 @@
+[2026-12-09] Global detached OverlayScrollbars scrollbar UI
+- Request: Add custom thin global scrollbar UI with no background using OverlayScrollbars, detached like a floating button, white on dark theme and black on white (light) theme.
+- Installed `overlayscrollbars@2.17.1` via `bun add overlayscrollbars` (`package.json`, `bun.lock`).
+- Created `components/global-scrollbars.tsx` exporting `mountDetachedScrollbars` (with `ClickScrollPlugin`, `os-theme-detached`, `autoHide: "never"`, `dragScroll: true`, `clickScroll: true`) and `<GlobalScrollbars />` to initialize `OverlayScrollbars` on `document.body`.
+- Updated `app/layout.tsx` to mark `<html>` and `<body>` with `data-overlayscrollbars-initialize=""` and render `<GlobalScrollbars />` inside `<ThemeProvider>`.
+- Updated `components/ui/scroll-area.tsx` to mount `OverlayScrollbars` (`os-theme-detached`) using a React-owned `host` + `viewport` structure.
+- Updated `app/globals.css` to import `overlayscrollbars/overlayscrollbars.css`, define theme-aware scrollbar variables (`#000000` in `:root`, `#ffffff` in `.dark`), style `.os-theme-detached` as a thin detached floating pill button with a transparent track, and style non-OverlayScrollbars scrollbars to match while excluding OverlayScrollbars and `.no-scrollbar` / `.scrollbar-none` elements.
+- Updated `app/docs.md`, created `components/docs.md` and `components/ui/docs.md`.
+- Verification after final edits:
+  - `bun run typecheck` (`tsc --noEmit`): passed with 0 errors.
+  - `bunx eslint app/layout.tsx components/global-scrollbars.tsx components/ui/scroll-area.tsx`: passed with 0 errors and 0 warnings.
+  - `bun run lint`: exited with code 1 due to 2 pre-existing errors (`carousel.tsx`, `use-mobile.ts`) and 2 pre-existing warnings (`alert-dialog.tsx`, `avatar.tsx`) in untouched files.
+  - PostCSS + `@tailwindcss/postcss` compile of `app/globals.css`: passed (`251231` bytes, `0` warnings).
+  - `bun run build`: failed fetching `Outfit` and `Oxanium` from `https://fonts.googleapis.com` (`next/font/google`) in this offline/sandboxed shell.
