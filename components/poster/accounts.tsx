@@ -3,6 +3,14 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
+  AlertDialog,
+  AlertDialogTrigger,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+} from "@/components/ui/alert-dialog"
+import {
   Card,
   CardHeader,
   CardContent,
@@ -19,12 +27,72 @@ type Login = {
   accountId?: string
   ticket?: string
 }
+function DisconnectAccount({
+  account,
+  disabled,
+  refresh,
+}: {
+  account: Account
+  disabled: boolean
+  refresh: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const action = useAction()
+  return (
+    <AlertDialogTrigger
+      isOpen={open}
+      onOpenChange={(next) => {
+        if (action.busy) return
+        action.setError("")
+        setOpen(next)
+      }}
+    >
+      <Button
+        variant="outline"
+        size="sm"
+        isDisabled={disabled}
+        aria-label={`Disconnect @${account.username}`}
+      >
+        Disconnect
+      </Button>
+      <AlertDialog>
+        <AlertDialogTitle>Disconnect @{account.username}?</AlertDialogTitle>
+        <AlertDialogDescription>
+          This removes this dashboard’s saved Instagram session. Scheduled posts
+          will be held for review. Your media, saved audio, and publishing
+          history stay available.
+        </AlertDialogDescription>
+        <Notice message={action.error} />
+        <AlertDialogFooter>
+          <AlertDialogCancel autoFocus isDisabled={action.busy}>
+            Cancel
+          </AlertDialogCancel>
+          <Button
+            variant="destructive"
+            isDisabled={action.busy}
+            onPress={() =>
+              void action.run(async () => {
+                await api(`accounts/${account.id}/disconnect`, {})
+                setOpen(false)
+                refresh()
+              })
+            }
+          >
+            {action.busy ? "Disconnecting…" : "Disconnect account"}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialog>
+    </AlertDialogTrigger>
+  )
+}
 export function Accounts({
   accounts,
   onConnect,
+  refresh,
 }: {
   accounts: Account[]
   onConnect: (id: string) => void
+  refresh: () => void
 }) {
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
@@ -151,7 +219,7 @@ export function Accounts({
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Connected accounts</CardTitle>
+          <CardTitle>Your accounts</CardTitle>
         </CardHeader>
         <CardContent>
           {!accounts.length && (
@@ -166,8 +234,19 @@ export function Accounts({
             >
               <strong>@{a.username}</strong>
               <Badge variant="secondary">
-                {a.status === "connected" ? "Connected" : "Reconnect needed"}
+                {a.status === "connected"
+                  ? "Connected"
+                  : a.status === "disconnected"
+                    ? "Disconnected"
+                    : "Reconnect needed"}
               </Badge>
+              {a.status !== "disconnected" && (
+                <DisconnectAccount
+                  account={a}
+                  disabled={!!ticket}
+                  refresh={refresh}
+                />
+              )}
               {a.status !== "connected" && (
                 <Button
                   variant="outline"

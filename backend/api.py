@@ -167,6 +167,13 @@ def connect(data: Credentials):
     return instagram.begin(data.username, data.password.get_secret_value(), data.accountId)
 
 
+@app.post("/api/accounts/{account_id}/disconnect")
+def disconnect(account_id: AccountId):
+    result = store("disconnect", accountId=account_id)
+    notify()
+    return result
+
+
 @app.get("/api/accounts/login/{ticket}")
 def login_state(ticket: str):
     return instagram.login_job(ticket).public()

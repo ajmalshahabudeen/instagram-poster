@@ -45,6 +45,40 @@ class PosterWorkflow(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["id"]
 
+    def test_disconnect_and_reconnect(self):
+        asset = self.upload("keep.png")
+        row = dict(format="feed", caption="Keep", trackId=None, assets=[asset],
+                   due=datetime.now(timezone.utc).isoformat())
+        store("schedule", accountId=self.owner, batchId=str(uuid4()), rows=[row, row])
+        active, pending = store("snapshot", accountId=self.owner)["posts"]
+        claim = store("claim", id=active["id"])
+        url = f"/api/accounts/{self.owner}/disconnect"
+        session = store("account", id=self.owner)["session"]
+        for stage in ("preparing", "publishing"):
+            if stage == "publishing":
+                store("report", attemptId=claim["attemptId"], stage=stage)
+            self.assertEqual(self.api.post(url).status_code, 409)
+            self.assertEqual(store("account", id=self.owner)["session"], session)
+        store("report", attemptId=claim["attemptId"], stage="published", permalink="https://example.test/post")
+        for _ in range(2):
+            self.assertEqual(self.api.post(url).status_code, 200)
+        record = store("account", id=self.owner)
+        self.assertEqual((record["session"], record["status"]), ("", "disconnected"))
+        self.assertEqual(store("account", id=self.other)["status"], "connected")
+        posts = store("snapshot", accountId=self.owner)["posts"]
+        self.assertEqual([p["status"] for p in posts], ["published", "held"])
+        self.assertEqual(posts[1]["items"][0]["assetId"], asset)
+        change = dict(accountId=self.owner, ids=[pending["id"]], action="schedule", due=row["due"])
+        self.assertEqual(self.api.post("/api/queue", json=change).status_code, 409)
+        self.assertIsNone(store("claim", id=pending["id"]))
+        fake = Mock(user_id=self.owner)
+        fake.get_settings.return_value = {"authorization_data": {"test": "new session"}}
+        with patch.object(instagram, "Client", return_value=fake):
+            job = instagram.Login()
+            job.run(record["username"], "fixture", self.owner)
+        self.assertEqual(job.state, "connected")
+        self.assertEqual(store("snapshot", accountId=self.owner)["posts"][1]["status"], "held")
+
     def test_publication(self):
         first, second = self.upload("one.png"), self.upload("two.png")
         track = store("track", accountId=self.owner, remoteId="12", title="Example", artist="Test", payload='{"id":"12"}', saved=True)

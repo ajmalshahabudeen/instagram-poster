@@ -8,6 +8,41 @@ URL = "https://localhost:38467"
 
 
 class DashboardBrowser(unittest.TestCase):
+    def test_disconnect_confirmation(self):
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="chrome", headless=True)
+            page = browser.new_page(ignore_https_errors=True)
+            state = {"accounts": [{"id": "123", "username": "fixture", "status": "connected"}],
+                     "posts": [], "tracks": []}
+            requests = []
+            def disconnect(route):
+                requests.append(route.request.method)
+                if len(requests) == 1:
+                    route.fulfill(status=409, json={"detail": "A post is being published."})
+                else:
+                    state["accounts"][0]["status"] = "disconnected"
+                    route.fulfill(json={"ok": True})
+            page.route("**/api/**", lambda route: route.abort())
+            page.route_web_socket("**/api/events", lambda ws: None)
+            page.route("**/api/state?*", lambda route: route.fulfill(json=state))
+            page.route("**/api/accounts/123/disconnect", disconnect)
+            page.goto(URL)
+            page.get_by_role("button", name="Accounts", exact=True).click()
+            trigger = page.get_by_role("button", name="Disconnect @fixture", exact=True)
+            trigger.click()
+            dialog = page.get_by_role("alertdialog", name="Disconnect @fixture?")
+            dialog.get_by_role("button", name="Cancel").click()
+            self.assertEqual(requests, [])
+            trigger.click()
+            dialog.get_by_role("button", name="Disconnect account").click()
+            expect(dialog.get_by_role("alert")).to_contain_text("being published")
+            dialog.get_by_role("button", name="Disconnect account").click()
+            expect(page.get_by_text("Disconnected", exact=True)).to_be_visible()
+            page.get_by_role("button", name="Reconnect", exact=True).click()
+            expect(page.get_by_label("Instagram username")).to_have_value("fixture")
+            self.assertEqual(requests, ["POST", "POST"])
+            browser.close()
+
     def test_queue_history_and_follow(self):
         ist = timezone(timedelta(hours=5, minutes=30))
         now = datetime.now(ist)

@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto"
 import { prisma } from "@/lib/prisma"
 import {
   changePosts,
+  disconnectAccount,
   claim,
   report,
   schedule,
@@ -33,25 +34,42 @@ export async function POST(req: Request) {
         result = await snapshot(d.accountId)
         break
       case "connect":
-        result = await prisma.account.upsert({
-          where: { id: d.id },
-          update: {
-            username: d.username,
-            session: d.session,
-            status: "connected",
-          },
-          create: { id: d.id, username: d.username, session: d.session },
-          select: { id: true },
+        result = await prisma.$transaction(async (tx) => {
+          const current = await tx.account.findUnique({
+            where: { id: d.id },
+            select: { session: true },
+          })
+          if (
+            "previousSession" in d &&
+            (current?.session ?? null) !== d.previousSession
+          )
+            throw new StoreError(
+              "The account connection changed. Sign in again."
+            )
+          return tx.account.upsert({
+            where: { id: d.id },
+            update: {
+              username: d.username,
+              session: d.session,
+              status: "connected",
+            },
+            create: { id: d.id, username: d.username, session: d.session },
+            select: { id: true },
+          })
         })
         break
+      case "disconnect":
+        result = await disconnectAccount(d.accountId)
+        break
       case "account":
-        result = await prisma.account.findUnique({ where: { id: d.id } })
+        result = await prisma.account.findUnique({
+          where: d.id ? { id: d.id } : { username: d.username },
+        })
         break
       case "reconnect":
-        result = await prisma.account.update({
-          where: { id: d.id },
+        result = await prisma.account.updateMany({
+          where: { id: d.id, status: "connected", session: d.session },
           data: { status: "reconnect" },
-          select: { id: true },
         })
         break
       case "asset":

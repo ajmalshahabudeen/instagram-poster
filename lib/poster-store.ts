@@ -43,6 +43,28 @@ export async function snapshot(accountId: string) {
     })),
   }
 }
+export async function disconnectAccount(accountId: string) {
+  return prisma.$transaction(async (tx) => {
+    requireValue(
+      !(await tx.attempt.findUnique({ where: { activeAccount: accountId } })),
+      "A post is being prepared or published. Disconnect after it finishes."
+    )
+    const account = await tx.account.updateMany({
+      where: { id: accountId },
+      data: { status: "disconnected", session: "" },
+    })
+    requireValue(account.count, "Instagram account not found.")
+    await tx.post.updateMany({
+      where: { accountId, status: "scheduled" },
+      data: {
+        status: "held",
+        reason:
+          "Account disconnected. Reconnect and choose a new publishing time.",
+      },
+    })
+    return { ok: true }
+  })
+}
 export async function schedule(
   accountId: string,
   batchId: string,
@@ -142,6 +164,12 @@ export async function changePosts(change: Change) {
       "A selected post has already started or finished."
     )
     if (change.action === "schedule") {
+      requireValue(
+        await tx.account.count({
+          where: { id: change.accountId, status: "connected" },
+        }),
+        "Reconnect this account before scheduling."
+      )
       requireValue(change.due, "Choose a publishing time.")
       requireValue(
         change.reviewed || !rows.some((row) => row.status === "uncertain"),

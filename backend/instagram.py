@@ -40,11 +40,9 @@ class Login:
 
     def run(self, username, password, expected_id=None):
         try:
-            client = Client()
-            if expected_id:
-                account = store("account", id=expected_id)
-                # Keep the device identity across reauthentication.
-                client = client_for(account["session"])
+            account = store("account", id=expected_id) if expected_id else store("account", username=username.lower())
+            previous = account["session"] if account else None
+            client = client_for(previous) if expected_id and previous else Client()
             client.challenge_code_handler = self.ask
             try:
                 ok = client.login(username, password)
@@ -60,7 +58,7 @@ class Login:
             settings = client.get_settings()
             settings.pop("password", None)
             session = cipher().encrypt(json.dumps(settings).encode()).decode()
-            store("connect", id=uid, username=username.lower(), session=session)
+            store("connect", id=uid, username=username.lower(), session=session, previousSession=previous)
             self.account_id = uid
             self.state = "connected"
             self.message = "Account connected."
@@ -107,7 +105,7 @@ def search(account_id, query):
     try:
         matches = client_for(account["session"]).search_music(query)
     except AUTH_ERRORS:
-        store("reconnect", id=account_id)
+        store("reconnect", id=account_id, session=account["session"])
         notify()
         raise HTTPException(409, "Instagram requires you to reconnect this account.")
     except Exception as exc:

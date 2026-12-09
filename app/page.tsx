@@ -308,7 +308,7 @@ export default function Dashboard() {
         </header>
         <main className="mx-auto grid w-full max-w-5xl gap-5 p-4 pb-16 md:gap-7 md:p-8">
           <Notice message={fault || action.error} />
-          {account?.status === "reconnect" && page !== "Accounts" && (
+          {account && account.status !== "connected" && page !== "Accounts" && (
             <div className="flex flex-wrap items-center gap-3 text-sm">
               Publishing is paused for this account.
               <Button variant="outline" onPress={() => go("Accounts")}>
@@ -317,7 +317,7 @@ export default function Dashboard() {
             </div>
           )}
           {page === "Accounts" ? (
-            <Accounts accounts={data.accounts} onConnect={connected} />
+            <Accounts accounts={data.accounts} onConnect={connected} refresh={refresh} />
           ) : !account ? (
             <Blank
               title="Connect your first account"
